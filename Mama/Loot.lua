@@ -573,6 +573,16 @@ local picker -- the picker window, built on first use
 -- have to loot theirs by hand. A guess (nothing in the API tells), good for the usual unique quest drops. Our copy
 -- can't be given away: GiveMasterLoot to someone else puts it in our bags anyway.
 local function perPlayer(it) return it.quest and it.maxStack == 1 end
+
+-- Gives the item in slot to candidate m. Our own copy of a per player quest item is looted instead: GiveMasterLoot to
+-- ourselves left it in the slot without a game error (Geomancy for Curious Young Wizards, 2026-12-01), a click looted it.
+local function giveSlot(self, it, m)
+  if perPlayer(it) and m.name == self.myName then
+    LootSlot(it.slot)
+  else
+    GiveMasterLoot(it.slot, m.index)
+  end
+end
 local reminders = {} -- item name -> names: per player quest items of this loot, who else must loot theirs
 
 -- Who else still needs a per player quest item once m got this copy (needs: QuestNeeds), away members left out.
@@ -624,7 +634,7 @@ local function checkGiven(self, it, m, tries)
   if c and tries < GIVE_TRIES then
     self:Debug("loot: %s still in slot %d, giving it to %s again", it.link, it.slot, m.name)
     it.givenAt = GetTime()
-    GiveMasterLoot(it.slot, c.index)
+    giveSlot(self, it, c)
     C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, c, tries + 1) end)
     return
   end
@@ -649,7 +659,7 @@ local function give(self, it, m, why, key, others)
   self:Print("loot: %s%s to %s%s", it.link, it.count > 1 and ("x" .. it.count) or "", m.name,
              why and (" (" .. why .. ")") or "")
   it.givenAt = GetTime()
-  GiveMasterLoot(it.slot, m.index)
+  giveSlot(self, it, m)
   C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, m, 1) end)
   if others and #others > 0 then reminders[it.name] = others end
   if (it.maxStack or 1) > 1 and (not it.quest or it.noQuest) then -- the next ones of this item go to the same stack
