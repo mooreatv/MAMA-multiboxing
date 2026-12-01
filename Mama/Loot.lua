@@ -585,18 +585,52 @@ end
 
 local showPick
 local GIVE_CHECK, GIVE_TRIES = 1.5, 2
+local FAILED_FOR = 300 -- a member a give of an item failed to isn't picked again for it for that long (seconds)
+
+local failed = {} -- item link -> name -> GetTime() of the failed give
+local lastError -- {msg, t}: the last game error while looting
+
+local function giveFailed(it, name)
+  local t = failed[it.link] and failed[it.link][name]
+  return t and GetTime() - t < FAILED_FOR
+end
+
+-- The candidates minus the ones a give of this item failed to: automatic picks and suggestions skip them.
+local function withoutFailed(it, cands)
+  local list = {}
+  for _, c in ipairs(cands) do if not giveFailed(it, c.name) then list[#list + 1] = c end end
+  return list
+end
+
+-- Why a give failed, for /mama bug: game error, the item, the recipient's room, the candidates.
+local function logFailure(self, it, m, cands)
+  local names = {}
+  for _, x in ipairs(cands) do names[#names + 1] = x.index .. " " .. x.name end
+  local s = self:StatsOf(m.name)
+  local err = lastError and it.givenAt and lastError.t >= it.givenAt and lastError.msg or "none"
+  self:Debug("loot: give of %s (slot %d, id %s, class %s/%s, bind %s, quality %s) to %s failed: game error %s; " ..
+               "%s free (%d reserved, stats %s old); %s; candidates %s", it.link, it.slot, tostring(it.id),
+             tostring(it.class), tostring(it.sub), tostring(it.bindType), tostring(it.quality), m.name, tostring(err),
+             s and tostring(s.free) or "?", reserved[m.name] or 0, s and self:AgeText(s.t) or "?",
+             m.index and "still a candidate" or "no longer a candidate", table.concat(names, ", "))
+end
 
 -- Whether the item left the loot window; if not, gives it again (candidates looked up again), then the picker.
 local function checkGiven(self, it, m, tries)
   if not lootOpen or GetLootSlotLink(it.slot) ~= it.link then return end
   local c
-  for _, x in ipairs(candidates(self, it.slot)) do if x.name == m.name then c = x end end
+  local cands = candidates(self, it.slot)
+  for _, x in ipairs(cands) do if x.name == m.name then c = x end end
   if c and tries < GIVE_TRIES then
     self:Debug("loot: %s still in slot %d, giving it to %s again", it.link, it.slot, m.name)
+    it.givenAt = GetTime()
     GiveMasterLoot(it.slot, c.index)
     C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, c, tries + 1) end)
     return
   end
+  failed[it.link] = failed[it.link] or {}
+  failed[it.link][m.name] = GetTime()
+  logFailure(self, it, c or {name = m.name}, cands)
   self:Print("loot: couldn't give %s to %s, pick who gets it", it.link, m.name)
   picks[#picks + 1] = it
   if picker and picker:IsShown() and picker.it then
@@ -610,6 +644,7 @@ local function give(self, it, m, why, key, others)
   if GetLootSlotLink(it.slot) ~= it.link then return false end -- already looted
   self:Print("loot: %s%s to %s%s", it.link, it.count > 1 and ("x" .. it.count) or "", m.name,
              why and (" (" .. why .. ")") or "")
+  it.givenAt = GetTime()
   GiveMasterLoot(it.slot, m.index)
   C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, m, 1) end)
   if others and #others > 0 then reminders[it.name] = others end
@@ -668,8 +703,14 @@ function MF:DistributeLoot(tries)
   end
   local progress -- QuestProgress, counting what we give now
   local function decide(it)
-    local cands = candidates(self, it.slot)
-    self:Debug("loot slot %d %s bind %s, %d candidates", it.slot, it.link, tostring(it.bindType), #cands)
+    local all = candidates(self, it.slot)
+    local cands = withoutFailed(it, all)
+    self:Debug("loot slot %d %s bind %s, %d candidates%s", it.slot, it.link, tostring(it.bindType), #cands,
+               #cands < #all and (" (" .. (#all - #cands) .. " skipped: a give failed)") or "")
+    if #cands == 0 and #all > 0 then -- every give failed: by hand
+      picks[#picks + 1] = it
+      return
+    end
     if #cands > 0 then
       if it.quest then
         progress = progress or self:QuestProgress()
@@ -763,7 +804,10 @@ end)
 
 -- Why a give didn't happen (bags full, too far...), for /mama bug.
 MF:On("UI_ERROR_MESSAGE", function(self, _, msg)
-  if lootOpen and not secret(msg) then self:Debug("loot: game error %s", tostring(msg)) end
+  if lootOpen and not secret(msg) then
+    self:Debug("loot: game error %s", tostring(msg))
+    lastError = {msg = msg, t = GetTime()}
+  end
 end)
 
 local function lootAlert(self, msg)
@@ -913,11 +957,12 @@ showPick = function(self)
   end
   f.it = it
   local suggested, why, needs, known
+  local ok = withoutFailed(it, cands) -- no suggestion a give already failed to
   if it.quest then
     needs, known = self:QuestNeeds(it.name, it.slot)
-    suggested, why = self:QuestItemRecipient(cands, needs)
-  else
-    suggested, why = self:LootRecipient(it, cands)
+    suggested, why = self:QuestItemRecipient(ok, needs)
+  elseif #ok > 0 then
+    suggested, why = self:LootRecipient(it, ok)
   end
   table.sort(cands, function(a, b)
     if (a == suggested) ~= (b == suggested) then return a == suggested end
@@ -932,6 +977,7 @@ showPick = function(self)
     r.name:SetText(color and color:WrapTextInColorCode(m.name) or m.name)
     local note = noteFor(self, it, m, needs, known)
     if m == suggested then note = "|cFF99E5FFsuggested: " .. why .. "|r, " .. note end
+    if giveFailed(it, m.name) then note = "|cFFFF4040give failed|r, " .. note end
     r.note:SetText(note)
     r.mark:SetShown(m == suggested)
     r:SetScript("OnClick", function()
