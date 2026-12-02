@@ -28,7 +28,7 @@ local CONSUMABLE, SCROLL = 0, 4 -- class, subclass
 local BOP, QUEST = 1, 4 -- C_Item.GetItemInfo bindType
 local POOR = 0
 local MAX_CANDIDATES = 40
-local GIVE_DELAY = 0.15 -- between automatic gives
+local GIVE_DELAY = 0.4 -- between automatic gives (the game refused some given 0.15s apart on a first opening)
 
 local ARMOR_NAMES = {[1] = "cloth", [2] = "leather", [3] = "mail", [4] = "plate"}
 
@@ -573,6 +573,16 @@ local picker -- the picker window, built on first use
 -- have to loot theirs by hand. A guess (nothing in the API tells), good for the usual unique quest drops. Our copy
 -- can't be given away: GiveMasterLoot to someone else puts it in our bags anyway.
 local function perPlayer(it) return it.quest and it.maxStack == 1 end
+
+-- Gives the item in slot to candidate m. Our own copy of a per player quest item is looted instead: GiveMasterLoot to
+-- ourselves left it in the slot without a game error (Geomancy for Curious Young Wizards, 2026-12-01), a click looted it.
+local function giveSlot(self, it, m)
+  if perPlayer(it) and m.name == self.myName then
+    LootSlot(it.slot)
+  else
+    GiveMasterLoot(it.slot, m.index)
+  end
+end
 local reminders = {} -- item name -> names: per player quest items of this loot, who else must loot theirs
 
 -- Who else still needs a per player quest item once m got this copy (needs: QuestNeeds), away members left out.
@@ -585,15 +595,14 @@ end
 
 local showPick
 local GIVE_CHECK, GIVE_TRIES = 1.5, 2
-local FAILED_FOR = 300 -- a member a give of an item failed to isn't picked again for it for that long (seconds)
+-- The game's refusal of a give, whoever gets it, until the corpse is opened again (seen on a first opening with
+-- several gives in the same second: a scroll to a mage, an effigy to 3 members; both went fine after reopening).
+local REFUSED = _G.ERR_LOOT_MASTER_OTHER or "Can't assign item to that player"
 
-local failed = {} -- item link -> name -> GetTime() of the failed give
+local failed = {} -- item link -> name -> true: gives that failed in this loot window
 local lastError -- {msg, t}: the last game error while looting
 
-local function giveFailed(it, name)
-  local t = failed[it.link] and failed[it.link][name]
-  return t and GetTime() - t < FAILED_FOR
-end
+local function giveFailed(it, name) return failed[it.link] and failed[it.link][name] end
 
 -- The candidates minus the ones a give of this item failed to: automatic picks and suggestions skip them.
 local function withoutFailed(it, cands)
@@ -602,17 +611,18 @@ local function withoutFailed(it, cands)
   return list
 end
 
--- Why a give failed, for /mama bug: game error, the item, the recipient's room, the candidates.
+-- Why a give failed, for /mama bug: game error, the item, the recipient's room, the candidates. Returns the error.
 local function logFailure(self, it, m, cands)
   local names = {}
   for _, x in ipairs(cands) do names[#names + 1] = x.index .. " " .. x.name end
   local s = self:StatsOf(m.name)
-  local err = lastError and it.givenAt and lastError.t >= it.givenAt and lastError.msg or "none"
+  local err = lastError and it.givenAt and lastError.t >= it.givenAt and lastError.msg or nil
   self:Debug("loot: give of %s (slot %d, id %s, class %s/%s, bind %s, quality %s) to %s failed: game error %s; " ..
                "%s free (%d reserved, stats %s old); %s; candidates %s", it.link, it.slot, tostring(it.id),
-             tostring(it.class), tostring(it.sub), tostring(it.bindType), tostring(it.quality), m.name, tostring(err),
+             tostring(it.class), tostring(it.sub), tostring(it.bindType), tostring(it.quality), m.name, err or "none",
              s and tostring(s.free) or "?", reserved[m.name] or 0, s and self:AgeText(s.t) or "?",
              m.index and "still a candidate" or "no longer a candidate", table.concat(names, ", "))
+  return err
 end
 
 -- Whether the item left the loot window; if not, gives it again (candidates looked up again), then the picker.
@@ -624,13 +634,17 @@ local function checkGiven(self, it, m, tries)
   if c and tries < GIVE_TRIES then
     self:Debug("loot: %s still in slot %d, giving it to %s again", it.link, it.slot, m.name)
     it.givenAt = GetTime()
-    GiveMasterLoot(it.slot, c.index)
+    giveSlot(self, it, c)
     C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, c, tries + 1) end)
     return
   end
+  if logFailure(self, it, c or {name = m.name}, cands) == REFUSED then -- nobody would get it in this loot window
+    self:Print("|cFFFF4040loot: close the loot and open the corpse again, the game refuses to give it for now:|r %s",
+               it.link)
+    return
+  end
   failed[it.link] = failed[it.link] or {}
-  failed[it.link][m.name] = GetTime()
-  logFailure(self, it, c or {name = m.name}, cands)
+  failed[it.link][m.name] = true
   self:Print("loot: couldn't give %s to %s, pick who gets it", it.link, m.name)
   picks[#picks + 1] = it
   if picker and picker:IsShown() and picker.it then
@@ -645,7 +659,7 @@ local function give(self, it, m, why, key, others)
   self:Print("loot: %s%s to %s%s", it.link, it.count > 1 and ("x" .. it.count) or "", m.name,
              why and (" (" .. why .. ")") or "")
   it.givenAt = GetTime()
-  GiveMasterLoot(it.slot, m.index)
+  giveSlot(self, it, m)
   C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, m, 1) end)
   if others and #others > 0 then reminders[it.name] = others end
   if (it.maxStack or 1) > 1 and (not it.quest or it.noQuest) then -- the next ones of this item go to the same stack
@@ -821,6 +835,7 @@ MF:On("LOOT_CLOSED", function(self)
   wipe(queue)
   wipe(picks)
   wipe(reserved)
+  wipe(failed) -- the next opening tries the usual recipient again
   if picker then picker:Hide() end
   -- the corpse is free now: one alert, on the lead's window, listing who must loot their own copy of what
   local parts = {}
