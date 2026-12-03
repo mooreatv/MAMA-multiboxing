@@ -107,6 +107,7 @@ local function slotItem(slot)
   if not bindType then C_Item.RequestLoadItemDataByID(id) end
   return {
     slot = slot,
+    source = GetLootSourceInfo and (GetLootSourceInfo(slot)) or nil, -- the corpse's GUID
     link = link,
     name = name,
     count = quantity or 1,
@@ -595,14 +596,24 @@ end
 
 local showPick
 local GIVE_CHECK, GIVE_TRIES = 1.5, 2
--- The game's refusal of a give, whoever gets it, until the corpse is opened again (seen on a first opening with
--- several gives in the same second: a scroll to a mage, an effigy to 3 members; both went fine after reopening).
-local REFUSED = _G.ERR_LOOT_MASTER_OTHER or "Can't assign item to that player"
-
-local failed = {} -- item link -> name -> true: gives that failed in this loot window
+-- The game sometimes refuses a drop to some members ("Can't assign item to that player"), for good: a scroll to the
+-- mage 9 times over 5 openings of the corpse, an effigy to 3 members; the next member got it, and trading it later
+-- worked. Why is unknown (not bag room, range, class or skill). So failed gives are remembered per drop (corpse +
+-- item) and the item goes to the next recipient.
+local failed = {} -- corpse GUID|item link -> name -> true
 local lastError -- {msg, t}: the last game error while looting
 
-local function giveFailed(it, name) return failed[it.link] and failed[it.link][name] end
+local function dropKey(it) return (it.source or "?") .. "|" .. it.link end
+
+local function giveFailed(it, name) return failed[dropKey(it)] and failed[dropKey(it)][name] end
+
+-- Who the game refused this drop to, sorted.
+local function refusedNames(it)
+  local names = {}
+  for n in pairs(failed[dropKey(it)] or {}) do names[#names + 1] = n end
+  table.sort(names)
+  return names
+end
 
 -- The candidates minus the ones a give of this item failed to: automatic picks and suggestions skip them.
 local function withoutFailed(it, cands)
@@ -625,7 +636,10 @@ local function logFailure(self, it, m, cands)
   return err
 end
 
--- Whether the item left the loot window; if not, gives it again (candidates looked up again), then the picker.
+local give
+
+-- Whether the item left the loot window; if not, gives it again (candidates looked up again), then to the next
+-- recipient (quest items, or nobody left: the picker).
 local function checkGiven(self, it, m, tries)
   if not lootOpen or GetLootSlotLink(it.slot) ~= it.link then return end
   local c
@@ -638,14 +652,17 @@ local function checkGiven(self, it, m, tries)
     C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, c, tries + 1) end)
     return
   end
-  if logFailure(self, it, c or {name = m.name}, cands) == REFUSED then -- nobody would get it in this loot window
-    self:Print("|cFFFF4040loot: close the loot and open the corpse again, the game refuses to give it for now:|r %s",
-               it.link)
+  local err = logFailure(self, it, c or {name = m.name}, cands)
+  local key = dropKey(it)
+  failed[key] = failed[key] or {}
+  failed[key][m.name] = true
+  self:Print("|cFFFF4040loot: couldn't give|r %s |cFFFF4040to %s (%s)|r", it.link, m.name, err or "no game error")
+  local left, nextM, why = withoutFailed(it, cands), nil, nil
+  if #left > 0 and not it.quest then nextM, why = self:LootRecipient(it, left) end
+  if nextM then
+    give(self, it, nextM, why)
     return
   end
-  failed[it.link] = failed[it.link] or {}
-  failed[it.link][m.name] = true
-  self:Print("loot: couldn't give %s to %s, pick who gets it", it.link, m.name)
   picks[#picks + 1] = it
   if picker and picker:IsShown() and picker.it then
     picker.left:SetText(#picks .. " more after this one")
@@ -654,10 +671,14 @@ local function checkGiven(self, it, m, tries)
   end
 end
 
-local function give(self, it, m, why, key, others)
+give = function(self, it, m, why, key, others)
   if GetLootSlotLink(it.slot) ~= it.link then return false end -- already looted
-  self:Print("loot: %s%s to %s%s", it.link, it.count > 1 and ("x" .. it.count) or "", m.name,
-             why and (" (" .. why .. ")") or "")
+  local refused = refusedNames(it)
+  self:Print("loot: %s%s to %s%s%s", it.link, it.count > 1 and ("x" .. it.count) or "", m.name,
+             why and (" (" .. why .. ")") or "",
+             #refused > 0 and
+               ("; the game refused it to " .. table.concat(refused, ", ") .. ": trade it to them later if needed") or
+               "")
   it.givenAt = GetTime()
   giveSlot(self, it, m)
   C_Timer.After(GIVE_CHECK, function() self:Call(checkGiven, self, it, m, 1) end)
@@ -835,7 +856,6 @@ MF:On("LOOT_CLOSED", function(self)
   wipe(queue)
   wipe(picks)
   wipe(reserved)
-  wipe(failed) -- the next opening tries the usual recipient again
   if picker then picker:Hide() end
   -- the corpse is free now: one alert, on the lead's window, listing who must loot their own copy of what
   local parts = {}
