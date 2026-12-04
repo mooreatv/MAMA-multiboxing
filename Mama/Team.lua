@@ -253,6 +253,20 @@ MF:OnTeam("PARTY_INVITE_REQUEST", function(self, from)
   end
 end)
 
+-- Same option: accept resurrections from team members (after the corpse recovery delay, if any: the game's popup
+-- keeps its accept button disabled that long).
+MF:OnTeam("RESURRECT_REQUEST", function(self, from)
+  if not (self.db.autoAccept and from and not self.IsSecret(from) and (self.db.team[from] or self:SlotOf(from))) then
+    return
+  end
+  local delay = GetCorpseRecoveryDelay and GetCorpseRecoveryDelay() or 0
+  self:Debug("accepting resurrection from %s%s", from, delay > 0 and (" in %ds"):format(delay) or "")
+  self:After(delay, function()
+    AcceptResurrect()
+    for _, which in ipairs({"RESURRECT", "RESURRECT_NO_SICKNESS", "RESURRECT_NO_TIMER"}) do StaticPopup_Hide(which) end
+  end)
+end)
+
 local function sortedTeam(team)
   local names = {}
   for n in pairs(team) do names[#names + 1] = n end
@@ -320,7 +334,7 @@ MF:AddCommand("team", function(self, rest)
   end
   local names = sortedTeam(team)
   self:Print("team (%d): %s", #names, table.concat(names, ", "))
-end, "team [list|add [name]|remove name|clear] - characters we auto-accept invites from")
+end, "team [list|add [name]|remove name|clear] - characters we auto-accept invites and resurrections from")
 
 -- Away: a team member doing its own thing for a while, grouped or not. It keeps its slot, trading, stats and whisper
 -- forwarding, but isn't invited, doesn't hold back a complete team, sends no follow alerts and leaves quests and the
