@@ -295,7 +295,8 @@ local function tradeSections()
     local key, label, default = c[1], c[2], c[3]
     local spec = {
       label:sub(1, 1):upper() .. label:sub(2),
-      "Put " .. label .. " in trades with a team member whose professions use them (/mama trade " .. key .. ").",
+      "Put " .. label .. " in trades with a team member " ..
+        (c.class and "of that class" or "whose professions use them") .. " (/mama trade " .. key .. ").",
       function() return MF:TradeCategoryOn(key, default) end, function(v)
         MF.db.tradeCats = MF.db.tradeCats or {}
         MF.db.tradeCats[key] = v

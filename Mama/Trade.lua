@@ -86,9 +86,12 @@ local RECIPES = {
   [9] = P.FISHING
 }
 
+local LIGHT_FEATHER = 17056 -- mage reagent: Slow Fall, and Forever's Study (1h cooldown)
+
 local function tradeGoods(sub) return function(it) return it.class == TRADEGOODS and it.sub == sub end end
 
--- key, label, on by default, matcher, receiving professions in priority order (or a function of the item).
+-- key, label, on by default, matcher, receiving professions in priority order (or a function of the item); or
+-- class = the receiving class instead of professions.
 MF.tradeCategories = {
   {"cloth", "cloth", true, tradeGoods(CLOTH), {P.TAILORING}},
   {"leather", "leather and hides", true, tradeGoods(LEATHER), {P.LEATHERWORKING}}, {
@@ -110,7 +113,7 @@ MF.tradeCategories = {
   }, {"cooking", "raw meat and fish", false, tradeGoods(COOKING), {P.COOKING}}, {
     "recipes", "recipes (any profession)", true, function(it) return it.class == RECIPE and RECIPES[it.sub] end,
     function(it) return {RECIPES[it.sub]} end
-  }
+  }, {"feathers", "light feathers for mages", true, function(it) return it.id == LIGHT_FEATHER end, class = "MAGE"}
 }
 
 function MF:TradeCategoryOn(key, default)
@@ -171,7 +174,9 @@ function MF:MatsFor(partner, manual)
           local key, label, default, match, to = c[1], c[2], c[3], c[4], c[5]
           if self:TradeCategoryOn(key, default) and match(it) then
             local give
-            if type(to) == "function" then
+            if c.class then -- to that class, unless we are one too (the button gives anyway)
+              give = select(2, UnitClass("NPC")) == c.class and (manual or select(2, UnitClass("player")) ~= c.class)
+            elseif type(to) == "function" then
               give = self:GivesTo(to(it), partner, manual)
             else
               if gives[key] == nil then gives[key] = self:GivesTo(to, partner, manual) end

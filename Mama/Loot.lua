@@ -311,18 +311,28 @@ function MF:LootRecipient(it, cands)
   local function named(name) for _, m in ipairs(team) do if m.name == name then return m end end end
   -- Forever's undeciphered scrolls (consumable, scroll, mage only, Comprehension skill: "Scroll: CWAL"; the classic
   -- Scroll of Stamina... share the subclass): to the first mage by slot with room, else the usual way
-  if it.class == CONSUMABLE and it.sub == SCROLL and type(it.name) == "string" and it.name:find("^Scroll: ") then
-    local mages = {}
-    for _, m in ipairs(team) do if m.class == "MAGE" then mages[#mages + 1] = m end end
-    table.sort(mages, bySlot)
-    for _, m in ipairs(mages) do if hasRoom(self, it, m) then return m, "mage, to decipher" end end
-    if mages[1] then self:Debug("loot: no mage with room for %s", it.link) end
+  local function firstOf(class, why)
+    local of = {}
+    for _, m in ipairs(team) do if m.class == class then of[#of + 1] = m end end
+    table.sort(of, bySlot)
+    for _, m in ipairs(of) do if hasRoom(self, it, m) then return m, why end end
+    if of[1] then self:Debug("loot: no %s with room for %s", class, it.link) end
   end
-  -- mats and recipes: the best profession holder (as for trades; BoE greens are below)
+  if it.class == CONSUMABLE and it.sub == SCROLL and type(it.name) == "string" and it.name:find("^Scroll: ") then
+    local m, why = firstOf("MAGE", "mage, to decipher")
+    if m then return m, why end
+  end
+  -- mats and recipes: the best profession holder (as for trades; BoE greens are below); class reagents: the first
+  -- of that class by slot with room
   for _, c in ipairs(self.tradeCategories) do
     local key, label, default, match, to = c[1], c[2], c[3], c[4], c[5]
     if key ~= "greens" and match(it) then
       if not self:TradeCategoryOn(key, default) then break end
+      if c.class then
+        local m, why = firstOf(c.class, label)
+        if m then return m, why end
+        break
+      end
       local best = named(self:BestHolder(type(to) == "function" and to(it) or to, members))
       if best and hasRoom(self, it, best) then return best, label end
       if best then self:Debug("loot: no room for %s on %s", it.link, best.name) end
