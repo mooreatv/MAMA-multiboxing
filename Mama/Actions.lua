@@ -245,8 +245,9 @@ function MF:RefreshActions()
   local follow, assist = "", ""
   if target then
     assist = "/assist " .. target
-    -- /follow takes no conditionals; a dead lead is still assisted (it keeps targeting), just not followed
-    follow = assist .. (target == "party1" and "\n/stopmacro [@party1,dead]" or "") .. "\n/follow " .. target
+    -- /follow takes no conditionals; a lead dead in a fight is still assisted (it keeps targeting), just not
+    -- followed; out of combat it is (everyone dead: run back to the corpses). [combat] is our own state.
+    follow = assist .. (target == "party1" and "\n/stopmacro [@party1,dead,combat]" or "") .. "\n/follow " .. target
   end
   local train = "/follow player"
   if target and self.db.slot > 0 then

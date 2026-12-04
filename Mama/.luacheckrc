@@ -21,6 +21,8 @@ globals = {
 -- WoW API and globals the addon only reads.
 read_globals = {
   "AcceptGroup",
+  "AcceptResurrect",
+  "GetCorpseRecoveryDelay",
   "AcceptQuest",
   "bit",
   "ChatTypeInfo",
