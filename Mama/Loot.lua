@@ -227,16 +227,19 @@ local function hasRoom(self, it, m)
   return keptRoom(it, m) >= it.count or freeSlots(self, m.name) ~= 0
 end
 
--- Who has the most free bag slots, leaving out the known full ones: us (our bags are scanned), those a give just
--- failed to for full bags, and for an item that doesn't stack, those with no free slot in their stats (the others may
--- have a stack of it). nil: nobody.
-local function mostFree(self, it, team)
+-- Whether m may take the item, i.e. isn't known to be full: we are when our bags (scanned) have no room for it, the
+-- others when a give just failed to them for full bags, or when their stats show no free slot for an item that
+-- doesn't stack (else they may have a stack of it).
+local function mayTake(self, it, m)
+  return hasRoom(self, it, m) or (m.name ~= self.myName and not bagsFull(m.name) and (it.maxStack or 1) > 1)
+end
+
+-- Who has the most free bag slots (team: the ones that may take it).
+local function mostFree(self, team)
   local best
   for _, m in ipairs(team) do
-    if hasRoom(self, it, m) or (m.name ~= self.myName and not bagsFull(m.name) and (it.maxStack or 1) > 1) then
-      if not best or freeSlots(self, m.name) > freeSlots(self, best.name) or
-        (freeSlots(self, m.name) == freeSlots(self, best.name) and bySlot(m, best)) then best = m end
-    end
+    if not best or freeSlots(self, m.name) > freeSlots(self, best.name) or
+      (freeSlots(self, m.name) == freeSlots(self, best.name) and bySlot(m, best)) then best = m end
   end
   return best
 end
@@ -358,9 +361,11 @@ function MF:LootRecipient(it, cands)
       break
     end
   end
-  -- equipment: who it's made for, then who can use it
+  -- equipment: who it's made for, then who can use it (not known full ones, nor below)
+  local roomy = {}
+  for _, m in ipairs(team) do if mayTake(self, it, m) then roomy[#roomy + 1] = m end end
   local best, bestFit = {}, 0
-  for _, m in ipairs(team) do
+  for _, m in ipairs(roomy) do
     local f = fit(it, m.class or "", m.level)
     if f and f > 0 then
       if f > bestFit then
@@ -376,12 +381,13 @@ function MF:LootRecipient(it, cands)
   end
   if canDisenchant(self, it) then
     local enchanter = self:BestHolder({self.PROF.ENCHANTING}, members)
-    if enchanter then return named(enchanter), "disenchant" end
+    local m = enchanter and named(enchanter)
+    if m and mayTake(self, it, m) then return m, "disenchant" end
   end
   local m, why
   if (it.maxStack or 1) > 1 then m, why = stackHolder(self, it, team) end
   if not m then
-    m = mostFree(self, it, team)
+    m = mostFree(self, roomy)
     if not m then return end
     local free = freeSlots(self, m.name)
     why = free > 0 and "most bag space" or free == 0 and "no free slot, may stack with theirs" or "bag space unknown"
