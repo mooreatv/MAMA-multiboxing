@@ -192,15 +192,6 @@ local function takeTurns(key, list)
   return list[1]
 end
 
-local function mostFree(self, team)
-  local best
-  for _, m in ipairs(team) do
-    if not best or freeSlots(self, m.name) > freeSlots(self, best.name) or
-      (freeSlots(self, m.name) == freeSlots(self, best.name) and bySlot(m, best)) then best = m end
-  end
-  return best
-end
-
 -- Stacking: no addon messages (nor waiting) to learn what the others hold. We know our own bags; for the others, each
 -- item ID remembers who got it last (db.lootKeepers) and how many this session (the room left in that stack).
 local stacked = {} -- item ID -> {name, count}: given to the current keeper this session
@@ -234,6 +225,19 @@ local function hasRoom(self, it, m)
     return room >= it.count or free > 0
   end
   return keptRoom(it, m) >= it.count or freeSlots(self, m.name) ~= 0
+end
+
+-- Who has the most free bag slots, leaving out the known full ones: us (our bags are scanned) and those a give just
+-- failed to for full bags (the others may have a stack of it). nil: nobody.
+local function mostFree(self, it, team)
+  local best
+  for _, m in ipairs(team) do
+    if hasRoom(self, it, m) or (m.name ~= self.myName and not bagsFull(m.name)) then
+      if not best or freeSlots(self, m.name) > freeSlots(self, best.name) or
+        (freeSlots(self, m.name) == freeSlots(self, best.name) and bySlot(m, best)) then best = m end
+    end
+  end
+  return best
 end
 
 -- The candidates a quest item can go to (needs: QuestNeeds): room in their bags, or a stack of it to go on.
@@ -375,7 +379,8 @@ function MF:LootRecipient(it, cands)
   end
   local m, why
   if (it.maxStack or 1) > 1 then m, why = stackHolder(self, it, team) end
-  if not m then m, why = mostFree(self, team), "most bag space" end
+  if not m then m, why = mostFree(self, it, team), "most bag space" end
+  if not m then return end
   local sell = it.quality == POOR or self:VendorList().items[it.id]
   return m, sell and ("to sell, " .. why) or why
 end
@@ -834,7 +839,12 @@ function MF:DistributeLoot(tries)
         picks[#picks + 1] = it
       else
         local m, why, key = self:LootRecipient(it, cands)
-        if m then enqueue({it = it, m = m, why = why, key = key}, why:find("stacks") ~= nil) end
+        if m then
+          enqueue({it = it, m = m, why = why, key = key}, why:find("stacks") ~= nil)
+        else
+          self:Print("loot: no bag room for %s on the team: assign it by hand", it.link)
+          picks[#picks + 1] = it
+        end
       end
     end
   end
