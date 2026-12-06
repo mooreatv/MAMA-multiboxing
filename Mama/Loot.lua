@@ -19,6 +19,7 @@
 -- greens nobody uses to the enchanter, the rest (greys, sell list...) where the same item stacks (the looter's partial
 -- stacks, else who got that item last while they have room and still hold some), else to the most free bag slots. BoP
 -- items wait in a picker, suggestion first: there may be other candidates, or the enchanter should disenchant it.
+-- So do quest items when no one who needs them has bag room.
 -- Clicking an item in the loot window shows the picker too (when the client doesn't show its own candidate list).
 local _, MF = ...
 
@@ -648,14 +649,15 @@ end
 
 local give
 
--- Whether the item left the loot window; if not, gives it again (candidates looked up again), then to the next
--- recipient (quest items, or nobody left: the picker).
+-- Whether the item left the loot window; if not, gives it again (candidates looked up again; not on full bags), then
+-- to the next recipient (quest items, or nobody left: the picker).
 local function checkGiven(self, it, m, tries)
   if not lootOpen or GetLootSlotLink(it.slot) ~= it.link then return end
   local c
   local cands = candidates(self, it.slot)
   for _, x in ipairs(cands) do if x.name == m.name then c = x end end
-  if c and tries < GIVE_TRIES then
+  local full = lastError and it.givenAt and lastError.t >= it.givenAt and ROOM_ERRORS[lastError.msg]
+  if c and tries < GIVE_TRIES and not full then
     self:Debug("loot: %s still in slot %d, giving it to %s again", it.link, it.slot, m.name)
     it.givenAt = GetTime()
     giveSlot(self, it, c)
