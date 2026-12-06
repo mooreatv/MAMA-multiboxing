@@ -379,8 +379,12 @@ function MF:LootRecipient(it, cands)
   end
   local m, why
   if (it.maxStack or 1) > 1 then m, why = stackHolder(self, it, team) end
-  if not m then m, why = mostFree(self, it, team), "most bag space" end
-  if not m then return end
+  if not m then
+    m = mostFree(self, it, team)
+    if not m then return end
+    local free = freeSlots(self, m.name)
+    why = free > 0 and "most bag space" or free == 0 and "no free slot, may stack with theirs" or "bag space unknown"
+  end
   local sell = it.quality == POOR or self:VendorList().items[it.id]
   return m, sell and ("to sell, " .. why) or why
 end
