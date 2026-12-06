@@ -19,7 +19,8 @@ local P = MF.PROF
 local TRADE_SLOTS = 6 -- the 7th trade slot is "will not be traded"
 
 -- Item class / subclass numbers (Enum.ItemTradeGoodsSubclass doesn't exist on Forever).
-local TRADEGOODS, RECIPE, WEAPON, ARMOR = 7, 9, 2, 4
+local CONSUMABLE, TRADEGOODS, RECIPE, WEAPON, ARMOR = 0, 7, 9, 2, 4
+local SCROLL = 4 -- consumable subclass
 local PARTS, EXPLOSIVES, DEVICES, CLOTH, LEATHER, METAL_STONE, COOKING, HERB = 1, 2, 3, 5, 6, 7, 8, 9
 
 -- Ores share Metal & Stone with bars and stones: they go to the miner to smelt.
@@ -88,6 +89,14 @@ local RECIPES = {
 
 local LIGHT_FEATHER = 17056 -- mage reagent: Slow Fall, and Forever's Study (1h cooldown)
 
+-- Light Feathers, and Forever's undeciphered scrolls (consumable, scroll, mage only, Comprehension skill:
+-- "Scroll: CWAL"; the classic Scroll of Stamina... share the subclass but not the name).
+local function forMages(it)
+  return it.id == LIGHT_FEATHER or
+           (it.class == CONSUMABLE and it.sub == SCROLL and type(it.name) == "string" and it.name:find("^Scroll: ") ~=
+             nil)
+end
+
 local function tradeGoods(sub) return function(it) return it.class == TRADEGOODS and it.sub == sub end end
 
 -- key, label, on by default, matcher, receiving professions in priority order (or a function of the item); or
@@ -113,11 +122,13 @@ MF.tradeCategories = {
   }, {"cooking", "raw meat and fish", false, tradeGoods(COOKING), {P.COOKING}}, {
     "recipes", "recipes (any profession)", true, function(it) return it.class == RECIPE and RECIPES[it.sub] end,
     function(it) return {RECIPES[it.sub]} end
-  }, {"feathers", "light feathers for mages", true, function(it) return it.id == LIGHT_FEATHER end, class = "MAGE"}
+  }, {"mage", "light feathers and scrolls for mages", true, forMages, class = "MAGE"}
 }
 
 function MF:TradeCategoryOn(key, default)
-  local v = self.db.tradeCats and self.db.tradeCats[key]
+  local cats = self.db.tradeCats
+  local v = cats and cats[key]
+  if v == nil and key == "mage" and cats then v = cats.feathers end -- its key until v2.22.0
   if v == nil then return default end
   return v
 end
@@ -169,7 +180,7 @@ function MF:MatsFor(partner, manual)
       local info = C_Container.GetContainerItemInfo(bag, slot)
       if info and not info.isBound and not info.isLocked then
         local _, _, _, _, _, class, sub = C_Item.GetItemInfoInstant(info.itemID)
-        local it = {id = info.itemID, class = class, sub = sub, quality = info.quality}
+        local it = {id = info.itemID, class = class, sub = sub, quality = info.quality, name = info.itemName}
         for _, c in ipairs(self.tradeCategories) do
           local key, label, default, match, to = c[1], c[2], c[3], c[4], c[5]
           if self:TradeCategoryOn(key, default) and match(it) then
