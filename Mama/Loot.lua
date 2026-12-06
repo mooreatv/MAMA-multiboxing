@@ -24,7 +24,6 @@ local _, MF = ...
 
 local MASTER = Enum.LootMethod.Masterlooter
 local ARMOR, WEAPON, QUEST_CLASS = 4, 2, 12
-local CONSUMABLE, SCROLL = 0, 4 -- class, subclass
 local BOP, QUEST = 1, 4 -- C_Item.GetItemInfo bindType
 local POOR = 0
 local MAX_CANDIDATES = 40
@@ -309,8 +308,6 @@ function MF:LootRecipient(it, cands)
   end
   if #team == 0 then return end
   local function named(name) for _, m in ipairs(team) do if m.name == name then return m end end end
-  -- Forever's undeciphered scrolls (consumable, scroll, mage only, Comprehension skill: "Scroll: CWAL"; the classic
-  -- Scroll of Stamina... share the subclass): to the first mage by slot with room, else the usual way
   local function firstOf(class, why)
     local of = {}
     for _, m in ipairs(team) do if m.class == class then of[#of + 1] = m end end
@@ -318,12 +315,8 @@ function MF:LootRecipient(it, cands)
     for _, m in ipairs(of) do if hasRoom(self, it, m) then return m, why end end
     if of[1] then self:Debug("loot: no %s with room for %s", class, it.link) end
   end
-  if it.class == CONSUMABLE and it.sub == SCROLL and type(it.name) == "string" and it.name:find("^Scroll: ") then
-    local m, why = firstOf("MAGE", "mage, to decipher")
-    if m then return m, why end
-  end
-  -- mats and recipes: the best profession holder (as for trades; BoE greens are below); class reagents: the first
-  -- of that class by slot with room
+  -- mats and recipes: the best profession holder (as for trades; BoE greens are below); class items (feathers and
+  -- scrolls for mages): the first of that class by slot with room, else the usual way
   for _, c in ipairs(self.tradeCategories) do
     local key, label, default, match, to = c[1], c[2], c[3], c[4], c[5]
     if key ~= "greens" and match(it) then

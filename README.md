@@ -182,7 +182,7 @@ anyway (e.g. a blacksmith's spare bars to an engineer):
 | engineering parts | engineer |
 | recipes and patterns | whoever has that profession |
 | raw meat and fish | cook (off by default) |
-| Light Feathers | mage (Slow Fall, Study) |
+| Light Feathers, undeciphered scrolls ("Scroll: ...") | mage (Slow Fall, Study; Comprehend Scroll) |
 
 Pick the kinds in Options > AddOns > Mama-forever > Trade (or `/mama trade list`, `/mama trade greens off`);
 `/mama trade off` turns the auto fill off (the button still works). "Send settings to team" (on both options pages)
@@ -219,7 +219,8 @@ who uses it:
   warning listing who must loot theirs; with "Quest items to the lead last" (Options, or `/mama loot leadlast`,
   off by default) the lead only gets a quest item once no other member in reach still needs it, so the lead
   finishes each objective last (the others' progress also shows when hovering the quest in the tracker or quest log),
-- mats and recipes to the best profession holder, Light Feathers to a mage (same kinds as trades),
+- mats and recipes to the best profession holder, Light Feathers and undeciphered scrolls to a
+  mage (same kinds as trades),
 - armor to the classes that wear that type (leather to the rogue or druid...), weapons to the classes that can use
   them, taking turns; greens nobody uses to the enchanter,
 - greys, the sell list and everything else to the most free bag slots.
