@@ -164,8 +164,10 @@ local function candidates(self, lootSlot)
 end
 
 local reserved = {} -- name -> bag slots the gives queued for this loot will take (their stats don't show it yet)
+local noRoom = {} -- name -> true: a give failed on full bags, until their next stats
 
 local function freeSlots(self, name)
+  if noRoom[name] then return 0 end
   local s = self:StatsOf(name)
   return s and math.max(s.free - (reserved[name] or 0), 0) or -1
 end
@@ -220,6 +222,7 @@ end
 
 -- Whether m can take the item: room in a stack of it or a free bag slot (others' unknown bags: yes).
 local function hasRoom(self, it, m)
+  if noRoom[m.name] then return false end
   if m.name == self.myName then
     local room, free = ownRoom(it)
     return room >= it.count or free > 0
@@ -602,8 +605,12 @@ local GIVE_CHECK, GIVE_TRIES = 1.5, 2
 -- The game sometimes refuses a drop to some members ("Can't assign item to that player"), for good: a scroll to the
 -- mage 9 times over 5 openings of the corpse, an effigy to 3 members; the next member got it, and trading it later
 -- worked. Why is unknown (not bag room, range, class or skill). So failed gives are remembered per drop (corpse +
--- item) and the item goes to the next recipient.
+-- item) and the item goes to the next recipient. Full bags aren't remembered that way: emptying them fixes it.
 local failed = {} -- corpse GUID|item link -> name -> true
+local ROOM_ERRORS = {} -- game errors of a give to full bags
+for _, k in ipairs({"ERR_LOOT_MASTER_INV_FULL", "ERR_INV_FULL", "ERR_BAG_FULL"}) do
+  if _G[k] then ROOM_ERRORS[_G[k]] = true end
+end
 local lastError -- {msg, t}: the last game error while looting
 
 local function dropKey(it) return (it.source or "?") .. "|" .. it.link end
@@ -656,11 +663,16 @@ local function checkGiven(self, it, m, tries)
     return
   end
   local err = logFailure(self, it, c or {name = m.name}, cands)
-  local key = dropKey(it)
-  failed[key] = failed[key] or {}
-  failed[key][m.name] = true
+  if err and ROOM_ERRORS[err] then -- skipped until their next stats, not for the session
+    noRoom[m.name] = true
+  else
+    local key = dropKey(it)
+    failed[key] = failed[key] or {}
+    failed[key][m.name] = true
+  end
   self:Print("|cFFFF4040loot: couldn't give|r %s |cFFFF4040to %s (%s)|r", it.link, m.name, err or "no game error")
-  local left, nextM, why = withoutFailed(it, cands), nil, nil
+  local left, nextM, why = {}, nil, nil
+  for _, x in ipairs(withoutFailed(it, cands)) do if x.name ~= m.name then left[#left + 1] = x end end
   if #left > 0 and not it.quest then nextM, why = self:LootRecipient(it, left) end
   if nextM then
     give(self, it, nextM, why)
@@ -758,9 +770,16 @@ function MF:DistributeLoot(tries)
           list[#list + 1] = ("%s %d/%d (%d%%)"):format(n, w.have, w.need, math.floor(questDone(w) * 100))
         end
         self:Debug("quest item %s: in our quests %s, needed by %s", it.name, tostring(known), table.concat(list, ", "))
-        local m, why = self:QuestItemRecipient(cands, needs)
-        if perPlayer(it) and needs[self.myName] then -- our own copy: the others loot theirs
-          for _, c in ipairs(cands) do if c.name == self.myName then m, why = c, "quest, our own copy" end end
+        local roomy = {} -- room in the bags, or a stack of it to go on
+        for _, c in ipairs(cands) do
+          local w = needs[c.name]
+          if hasRoom(self, it, c) or ((it.maxStack or 1) > 1 and w and w.have > 0) then roomy[#roomy + 1] = c end
+        end
+        local m, why = self:QuestItemRecipient(roomy, needs)
+        local ours = perPlayer(it) and needs[self.myName]
+        if ours then -- our own copy (a give to another lands in our bags anyway): the others loot theirs
+          m, why = nil, nil
+          for _, c in ipairs(roomy) do if c.name == self.myName then m, why = c, "quest, our own copy" end end
         end
         if m then
           local w = needs[m.name]
@@ -768,6 +787,10 @@ function MF:DistributeLoot(tries)
           w.have = w.have + it.count
           local others = perPlayer(it) and othersNeeding(self, m, needs) or nil
           enqueue({it = it, m = m, why = why, others = others}, stacks)
+        elseif ours or self:QuestItemRecipient(all, needs) then -- needed, but no bag room or a give failed: by hand
+          self:Print("loot: %s is needed for a quest, but by no one with bag room (or the game refused it to them):" ..
+                       " assign it by hand", it.link)
+          picks[#picks + 1] = it
         elseif not known and perPlayer(it) then -- our copy only: a give lands in our bags anyway, ask
           self:Debug("quest item %s: no quest in our log asks for it, one per player: picker", it.name)
           picks[#picks + 1] = it
@@ -880,7 +903,10 @@ MF.messageHandlers.R = function(self, _, rest)
   if rest ~= "" and self:GetLead() == self.myName then lootAlert(self, rest) end
 end
 
-MF:Listen("STATS", function(_, name) reserved[name] = nil end) -- their bags as of now, our gives included
+MF:Listen("STATS", function(_, name) -- their bags as of now, our gives included
+  reserved[name] = nil
+  noRoom[name] = nil
+end)
 
 MF:On("LOOT_SLOT_CLEARED", function(self, slot)
   if picker and picker:IsShown() and picker.it and picker.it.slot == slot then showPick(self) end
