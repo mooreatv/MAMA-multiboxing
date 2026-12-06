@@ -1019,6 +1019,7 @@ local function buildPicker()
     wipe(picks)
     f:Hide()
   end)
+  f:Hide() -- shown at creation: showPick only places a hidden frame (the first one after a login had no position)
   return f
 end
 
