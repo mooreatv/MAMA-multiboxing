@@ -227,12 +227,13 @@ local function hasRoom(self, it, m)
   return keptRoom(it, m) >= it.count or freeSlots(self, m.name) ~= 0
 end
 
--- Who has the most free bag slots, leaving out the known full ones: us (our bags are scanned) and those a give just
--- failed to for full bags (the others may have a stack of it). nil: nobody.
+-- Who has the most free bag slots, leaving out the known full ones: us (our bags are scanned), those a give just
+-- failed to for full bags, and for an item that doesn't stack, those with no free slot in their stats (the others may
+-- have a stack of it). nil: nobody.
 local function mostFree(self, it, team)
   local best
   for _, m in ipairs(team) do
-    if hasRoom(self, it, m) or (m.name ~= self.myName and not bagsFull(m.name)) then
+    if hasRoom(self, it, m) or (m.name ~= self.myName and not bagsFull(m.name) and (it.maxStack or 1) > 1) then
       if not best or freeSlots(self, m.name) > freeSlots(self, best.name) or
         (freeSlots(self, m.name) == freeSlots(self, best.name) and bySlot(m, best)) then best = m end
     end
@@ -634,7 +635,8 @@ local GIVE_CHECK, GIVE_TRIES = 1.5, 2
 -- The game sometimes refuses a drop to some members ("Can't assign item to that player"), for good: a scroll to the
 -- mage 9 times over 5 openings of the corpse, an effigy to 3 members; the next member got it, and trading it later
 -- worked. Why is unknown (not bag room, range, class or skill). So failed gives are remembered per drop (corpse +
--- item) and the item goes to the next recipient. Full bags aren't remembered that way: emptying them fixes it.
+-- item) and the item goes to the next recipient. Full bags aren't remembered that way: emptying them fixes it. A give
+-- to a member with full bags fails without any game error on our side (2026-12-06); ours says "Inventory is full.".
 local failed = {} -- corpse GUID|item link -> name -> true
 local ROOM_ERRORS = {} -- game errors of a give to full bags
 for _, k in ipairs({"ERR_LOOT_MASTER_INV_FULL", "ERR_INV_FULL", "ERR_BAG_FULL"}) do
@@ -699,14 +701,15 @@ local function checkGiven(self, it, m, tries)
   local err = logFailure(self, it, c or {name = m.name}, cands)
   it.tried = it.tried or {} -- this loot window's recipients of it: each tried once
   it.tried[m.name] = true
-  if err and ROOM_ERRORS[err] then -- skipped until their next stats, not for the session
+  if not err or ROOM_ERRORS[err] then -- full bags: skipped until their next stats, not for the session
     noRoom[m.name] = GetTime()
   else
     local key = dropKey(it)
     failed[key] = failed[key] or {}
     failed[key][m.name] = true
   end
-  self:Print("|cFFFF4040loot: couldn't give|r %s |cFFFF4040to %s (%s)|r", it.link, m.name, err or "no game error")
+  self:Print("|cFFFF4040loot: couldn't give|r %s |cFFFF4040to %s (%s)|r", it.link, m.name,
+             err or "no game error: bags full?")
   local left, nextM, why = {}, nil, nil
   for _, x in ipairs(withoutFailed(it, cands)) do if not it.tried[x.name] then left[#left + 1] = x end end
   if #left > 0 and not it.quest then nextM, why = self:LootRecipient(it, left) end
