@@ -165,10 +165,15 @@ local function candidates(self, lootSlot)
 end
 
 local reserved = {} -- name -> bag slots the gives queued for this loot will take (their stats don't show it yet)
-local noRoom = {} -- name -> true: a give failed on full bags, until their next stats
+-- name -> GetTime() of a give that failed on full bags: skipped until their next stats, a minute at most (members
+-- without the addon send none)
+local noRoom = {}
+local NO_ROOM_TIME = 60
+
+local function bagsFull(name) return noRoom[name] and GetTime() - noRoom[name] < NO_ROOM_TIME end
 
 local function freeSlots(self, name)
-  if noRoom[name] then return 0 end
+  if bagsFull(name) then return 0 end
   local s = self:StatsOf(name)
   return s and math.max(s.free - (reserved[name] or 0), 0) or -1
 end
@@ -223,12 +228,24 @@ end
 
 -- Whether m can take the item: room in a stack of it or a free bag slot (others' unknown bags: yes).
 local function hasRoom(self, it, m)
-  if noRoom[m.name] then return false end
+  if bagsFull(m.name) then return false end
   if m.name == self.myName then
     local room, free = ownRoom(it)
     return room >= it.count or free > 0
   end
   return keptRoom(it, m) >= it.count or freeSlots(self, m.name) ~= 0
+end
+
+-- The candidates a quest item can go to (needs: QuestNeeds): room in their bags, or a stack of it to go on.
+local function withRoom(self, it, cands, needs)
+  local list = {}
+  for _, c in ipairs(cands) do
+    local w = needs[c.name]
+    if hasRoom(self, it, c) or (not bagsFull(c.name) and (it.maxStack or 1) > 1 and w and w.have > 0) then
+      list[#list + 1] = c
+    end
+  end
+  return list
 end
 
 -- Stackable items: to who got the last ones while that stack has room, then the looter's partial stacks, then who
@@ -584,7 +601,9 @@ local function perPlayer(it) return it.quest and it.maxStack == 1 end
 
 -- Gives the item in slot to candidate m. Our own copy of a per player quest item is looted instead: GiveMasterLoot to
 -- ourselves left it in the slot without a game error (Geomancy for Curious Young Wizards, 2026-12-01), a click looted it.
+local lastGiven -- the item of the last give: game errors are its
 local function giveSlot(self, it, m)
+  lastGiven = it
   if perPlayer(it) and m.name == self.myName then
     LootSlot(it.slot)
   else
@@ -612,7 +631,12 @@ local ROOM_ERRORS = {} -- game errors of a give to full bags
 for _, k in ipairs({"ERR_LOOT_MASTER_INV_FULL", "ERR_INV_FULL", "ERR_BAG_FULL"}) do
   if _G[k] then ROOM_ERRORS[_G[k]] = true end
 end
-local lastError -- {msg, t}: the last game error while looting
+local lastError -- {msg, t, it}: the last game error while looting, and the item of the give before it
+
+-- The game error of the last give of this item, if any.
+local function giveError(it)
+  return lastError and lastError.it == it and it.givenAt and lastError.t >= it.givenAt and lastError.msg or nil
+end
 
 local function dropKey(it) return (it.source or "?") .. "|" .. it.link end
 
@@ -638,7 +662,7 @@ local function logFailure(self, it, m, cands)
   local names = {}
   for _, x in ipairs(cands) do names[#names + 1] = x.index .. " " .. x.name end
   local s = self:StatsOf(m.name)
-  local err = lastError and it.givenAt and lastError.t >= it.givenAt and lastError.msg or nil
+  local err = giveError(it)
   self:Debug("loot: give of %s (slot %d, id %s, class %s/%s, bind %s, quality %s) to %s failed: game error %s; " ..
                "%s free (%d reserved, stats %s old); %s; candidates %s", it.link, it.slot, tostring(it.id),
              tostring(it.class), tostring(it.sub), tostring(it.bindType), tostring(it.quality), m.name, err or "none",
@@ -656,8 +680,7 @@ local function checkGiven(self, it, m, tries)
   local c
   local cands = candidates(self, it.slot)
   for _, x in ipairs(cands) do if x.name == m.name then c = x end end
-  local full = lastError and it.givenAt and lastError.t >= it.givenAt and ROOM_ERRORS[lastError.msg]
-  if c and tries < GIVE_TRIES and not full then
+  if c and tries < GIVE_TRIES and not ROOM_ERRORS[giveError(it) or ""] then
     self:Debug("loot: %s still in slot %d, giving it to %s again", it.link, it.slot, m.name)
     it.givenAt = GetTime()
     giveSlot(self, it, c)
@@ -665,8 +688,10 @@ local function checkGiven(self, it, m, tries)
     return
   end
   local err = logFailure(self, it, c or {name = m.name}, cands)
+  it.tried = it.tried or {} -- this loot window's recipients of it: each tried once
+  it.tried[m.name] = true
   if err and ROOM_ERRORS[err] then -- skipped until their next stats, not for the session
-    noRoom[m.name] = true
+    noRoom[m.name] = GetTime()
   else
     local key = dropKey(it)
     failed[key] = failed[key] or {}
@@ -674,7 +699,7 @@ local function checkGiven(self, it, m, tries)
   end
   self:Print("|cFFFF4040loot: couldn't give|r %s |cFFFF4040to %s (%s)|r", it.link, m.name, err or "no game error")
   local left, nextM, why = {}, nil, nil
-  for _, x in ipairs(withoutFailed(it, cands)) do if x.name ~= m.name then left[#left + 1] = x end end
+  for _, x in ipairs(withoutFailed(it, cands)) do if not it.tried[x.name] then left[#left + 1] = x end end
   if #left > 0 and not it.quest then nextM, why = self:LootRecipient(it, left) end
   if nextM then
     give(self, it, nextM, why)
@@ -772,11 +797,7 @@ function MF:DistributeLoot(tries)
           list[#list + 1] = ("%s %d/%d (%d%%)"):format(n, w.have, w.need, math.floor(questDone(w) * 100))
         end
         self:Debug("quest item %s: in our quests %s, needed by %s", it.name, tostring(known), table.concat(list, ", "))
-        local roomy = {} -- room in the bags, or a stack of it to go on
-        for _, c in ipairs(cands) do
-          local w = needs[c.name]
-          if hasRoom(self, it, c) or ((it.maxStack or 1) > 1 and w and w.have > 0) then roomy[#roomy + 1] = c end
-        end
+        local roomy = withRoom(self, it, cands, needs)
         local m, why = self:QuestItemRecipient(roomy, needs)
         local ours = perPlayer(it) and needs[self.myName]
         if ours then -- our own copy (a give to another lands in our bags anyway): the others loot theirs
@@ -869,7 +890,7 @@ end)
 MF:On("UI_ERROR_MESSAGE", function(self, _, msg)
   if lootOpen and not secret(msg) then
     self:Debug("loot: game error %s", tostring(msg))
-    lastError = {msg = msg, t = GetTime()}
+    lastError = {msg = msg, t = GetTime(), it = lastGiven}
   end
 end)
 
@@ -1026,7 +1047,7 @@ showPick = function(self)
   local ok = withoutFailed(it, cands) -- no suggestion a give already failed to
   if it.quest then
     needs, known = self:QuestNeeds(it.name, it.slot)
-    suggested, why = self:QuestItemRecipient(ok, needs)
+    suggested, why = self:QuestItemRecipient(withRoom(self, it, ok, needs), needs)
   elseif #ok > 0 then
     suggested, why = self:LootRecipient(it, ok)
   end
