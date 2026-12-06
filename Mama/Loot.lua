@@ -962,7 +962,9 @@ MF:On("OPEN_MASTER_LOOT_LIST", function(self)
     self:Debug("master loot list for slot %d, client frame %s", slot,
                blizzard and (blizzard:IsShown() and "shown" or "hidden") or "missing")
     if blizzard and blizzard:IsShown() then return end
-    for i, p in ipairs(picks) do if p.slot == slot then table.remove(picks, i) end end
+    -- already shown: queuing it again made Skip show it again
+    if picker and picker:IsShown() and picker.it and picker.it.slot == slot then return end
+    for i = #picks, 1, -1 do if picks[i].slot == slot then table.remove(picks, i) end end
     table.insert(picks, 1, it)
     showPick(self)
   end)
