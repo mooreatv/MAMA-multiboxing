@@ -267,6 +267,35 @@ MF:OnTeam("RESURRECT_REQUEST", function(self, from)
   end)
 end)
 
+-- And summons from team members (not the ones skipping the starting area), once out of combat and able to teleport
+-- (the game's popup keeps its accept button disabled until then), while the summon lasts.
+MF:OnTeam("CONFIRM_SUMMON", function(self)
+  local from = C_SummonInfo.GetSummonConfirmSummoner()
+  if not (self.db.autoAccept and from and not self.IsSecret(from)) then return end
+  if not (self.db.team[from] or self:SlotOf(from)) then
+    self:Debug("summon from %s: not on the team, left to the player", from)
+    return
+  end
+  if C_SummonInfo.IsSummonSkippingStartExperience() then
+    self:Debug("summon from %s skips the starting area: left to the player", from)
+    return
+  end
+  local waiting
+  local function accept()
+    if C_SummonInfo.GetSummonConfirmTimeLeft() <= 0 then return end
+    if UnitAffectingCombat("player") or not PlayerCanTeleport() then
+      if not waiting then self:Debug("summon from %s: waiting to be out of combat", from) end
+      waiting = true
+      self:After(1, accept)
+      return
+    end
+    self:Debug("accepting summon from %s to %s", from, C_SummonInfo.GetSummonConfirmAreaName() or "?")
+    C_SummonInfo.ConfirmSummon()
+    HideSummonConfirmationDialogs()
+  end
+  accept()
+end)
+
 local function sortedTeam(team)
   local names = {}
   for n in pairs(team) do names[#names + 1] = n end

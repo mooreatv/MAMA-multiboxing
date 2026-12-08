@@ -27,8 +27,8 @@ local SECTIONS = {
   {
     "Group", {
       {
-        "autoAccept", "Auto accept team invites and rezzes",
-        "Accept group invites and resurrections from characters of your own team."
+        "autoAccept", "Accept team invites, rezzes, summons",
+        "Accept group invites, resurrections and summons from characters of your own team."
       }, {
         "autoInvite", "Auto invite team",
         "Slot 1 (when split in groups: each group's first slot) automatically invites team members as they come " ..
