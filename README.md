@@ -295,7 +295,7 @@ shortcuts, the key bindings with their current keys, and every command by topic:
 `quest`, `dialog`, `gossip`, `sparkle`, `setup`, `loot`, `trade`, `vendor`, `profs`, `ui`, `identify`, `options`, `enable`,
 `disable`, `bug` (copyable log), `clearlog`, `debug`. Its buttons open the options, the key bindings and the log.
 The options panel is in Game Menu > Options > AddOns > Mama-forever (`/mama options`; hover an option
-for what it does): auto accept team invites and resurrections, auto invite, auto raid and group size, team loot (free for all or
+for what it does): auto accept team invites, resurrections and summons, auto invite, auto raid and group size, team loot (free for all or
 master), master loot auto distribution, auto accept/share quests, abandon everywhere, mirror the lead's dialog
 choices, skip single option dialogs, quest items to the lead last, MAMA macro, auto fill trades, auto repair, follow
 broken warning, missed quest warning, whisper forwarding, status window, slot display at login, compact status window,
