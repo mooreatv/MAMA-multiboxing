@@ -615,12 +615,16 @@ local picker -- the picker window, built on first use
 -- can't be given away: GiveMasterLoot to someone else puts it in our bags anyway.
 local function perPlayer(it) return it.quest and it.maxStack == 1 end
 
--- Gives the item in slot to candidate m. Our own copy of a per player quest item is looted instead: GiveMasterLoot to
+-- Gives the item in slot to candidate m. Our own copy of a per player quest item is looted first: GiveMasterLoot to
 -- ourselves left it in the slot without a game error (Geomancy for Curious Young Wizards, 2026-12-01), a click looted it.
+-- But a master looted one (Whitestone Oak Lumber, paladin quest, paladin looter, 2026-12-10) stays in the slot on
+-- LootSlot (it opens the master loot list) and needs GiveMasterLoot: the next try of the same item uses that.
 local lastGiven -- the item of the last give: game errors are its
 local function giveSlot(self, it, m)
   lastGiven = it
-  if perPlayer(it) and m.name == self.myName then
+  if perPlayer(it) and m.name == self.myName and not it.lootSlotTried then
+    it.lootSlotTried = true
+    self:Debug("loot: looting our own copy of %s (slot %d)", it.link, it.slot)
     LootSlot(it.slot)
   else
     GiveMasterLoot(it.slot, m.index)
