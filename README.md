@@ -87,6 +87,12 @@ the token it shows (same secret, this character as master). On each other window
 keeps it); `/mama token <paste>` works too. Pasting a token makes that window forget the previous team and talk to the
 new master right away.
 
+**Smaller team** (e.g. a duo made from slots of a bigger team, same token): once the team is grouped, `/mama complete`
+(or Alt+Right click on the status window) makes the team the slots up to the highest one in the group, on all windows.
+Higher slots are then ignored, so a character still set up as slot 5 of the old team, logged in elsewhere, isn't
+invited again. `/mama complete N` sets the size by hand, `/mama complete off` removes the limit; setting a higher slot
+with `/mama s N` or pasting a token removes it on that window.
+
 **New characters may need one manual invite.** Windows find each other by whispering names they already know (slot 1
 from the token, characters recorded in earlier sessions). Addon messages only work by whisper, party/raid or guild (not
 say/yell), so a character never seen before, or the first team on another faction, can't be found: invite it once by
@@ -267,7 +273,7 @@ view, hover the title for it). Click the `?` on the title (or Alt+Middle, or `/m
 | Ctrl+Left / Ctrl+Right | toggle auto invite / show or paste the token |
 | Alt+Left | resend our info to the team |
 | Ctrl+Middle | turn Mama off/on for this character (see below) |
-| Alt+Right | mark the team complete (forget slots that aren't here) |
+| Alt+Right | mark the team complete (forget and ignore slots above the group's) |
 | Alt+Middle | show the mouse shortcuts |
 | Mouse wheel / drag title | resize / move |
 

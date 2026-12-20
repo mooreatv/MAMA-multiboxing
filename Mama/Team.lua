@@ -449,13 +449,31 @@ MF:AddCommand("back", function(self, rest)
   printAway(self)
 end, "back N ...|Full Name|all - away team members are back")
 
--- Drop the slots above `n` (nil: above the highest slot that is actually present, away members count as present) so a
--- team that is complete stops waiting.
+-- Team size set by /mama complete (on every window: Z message), kept with this character's team: slots above it are
+-- ignored, so a character still holding the token for a slot of an older or bigger team (same secret) doesn't join
+-- again. nil: no limit.
+function MF:TeamCap()
+  local c = self.myName and self.db.chars and self.db.chars[self.myName]
+  return c and c.size
+end
+
+function MF:SetTeamCap(n)
+  local c = self.db.chars[self.myName]
+  if n then n = math.max(n, self.db.slot) end
+  if n and n >= self.maxSlot then n = nil end
+  if c.size ~= n then self:Debug("team size limit %s -> %s", tostring(c.size), tostring(n)) end
+  c.size = n
+end
+
+-- Drop the slots above `n` and ignore them from now on (nil: above the highest slot that is actually present, i.e.
+-- grouped with us, away, or heard from in another group when split) so a team that is complete stops waiting.
 function MF:TrimTeam(n)
   if not n then
     n = 0
     for s, name in pairs(self.db.slots) do
-      if s > n and (name == self.myName or self.online[name] or self.roster[name] or self:IsAway(name)) then n = s end
+      local present = name == self.myName or self.roster[name] or self:IsAway(name) or
+                        (self.online[name] and not self:InMyGroup(name))
+      if s > n and present then n = s end
     end
     n = math.max(n, self.db.slot)
   end
@@ -466,31 +484,46 @@ function MF:TrimTeam(n)
       changed = true
     end
   end
+  self:SetTeamCap(n)
   if changed then self:Fire("TEAM_CHANGED") end
   return n
 end
 
 function MF:TeamComplete(n)
+  if n == "off" then
+    self:SetTeamCap(nil)
+    self:SendTeam("Z;" .. self.maxSlot) -- older versions just trim nothing
+    self:Print("team size limit removed, on all windows")
+    return
+  end
   n = self:TrimTeam(n)
   self:SendTeam("Z;" .. n)
-  self:Print("team is complete with %d characters", n)
+  self:Print("team is complete with %d characters: higher slots are ignored (/mama complete N or off to change it)", n)
 end
 
 MF.messageHandlers.Z = function(self, sender, rest)
   local n = tonumber(rest)
   if not n then return end
+  if n >= self.maxSlot then
+    self:SetTeamCap(nil)
+    self:Print("%s removed the team size limit", sender)
+    return
+  end
   self:TrimTeam(n)
   self:Print("%s says the team is %d characters", sender, n)
 end
 
 MF:AddCommand("complete", function(self, rest)
   local n = tonumber(rest)
-  if rest ~= "" and (not n or n < 1 or n ~= math.floor(n)) then
-    self:Print("usage: /mama complete [number of characters]")
+  if rest == "off" then
+    n = rest
+  elseif rest ~= "" and (not n or n < 1 or n ~= math.floor(n)) then
+    self:Print("usage: /mama complete [number of characters||off]") -- "||": a literal "|"
     return
   end
   self:TeamComplete(n)
-end, "complete [N] - team is complete: forget slots above N (default: above the last one that's here), on all windows")
+end, "complete [N|off] - team is complete: forget and ignore slots above N (default: above the last one that's" ..
+                " grouped), on all windows; off: no limit")
 
 MF:AddCommand("invite", function(self) self:InviteMissing() end,
               "invite - invite the team members that aren't in the group yet (converts to raid above 5)")
@@ -831,7 +864,9 @@ function MF:StateText()
     "Mama " .. self.version, "client " .. tostring(client),
     ("%s (%s %s)"):format(tostring(self.myName), tostring(self.ruleset), tostring(self.faction)),
     "slot " .. self.db.slot,
-    ("team of %d (%d grouped with us, %d more heard from)"):format(self:TeamSize(), grouped, heard),
+    ("team of %d%s (%d grouped with us, %d more heard from)"):format(self:TeamSize(), self:TeamCap() and
+                                                                       (" (complete at " .. self:TeamCap() .. ")") or "",
+                                                                     grouped, heard),
     "master " .. (tok and tok.master or "(no token)"), "lead " .. (self:GetLead() or "(none)"), group,
     ("groups: %s of %d"):format(self:GroupMode(), self.db.groupSize),
     ("loot: %s threshold %s"):format(tostring(method), tostring(GetLootThreshold())),

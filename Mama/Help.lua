@@ -24,7 +24,7 @@ local CLICK_ROWS = {
     "Left", "Invite the team (our group when split)", "Merge groups into a raid / split again (or party / raid)",
     "Auto invite on/off", "Resend our info to the team"
   },
-  {"Right", "Options", "Compact view", "Show / paste the team token", "Team complete (forget slots that aren't here)"},
+  {"Right", "Options", "Compact view", "Show / paste the team token", "Team complete (ignore slots above the group's)"},
   {
     "Middle", "Disband (leader uninvites the team, others leave)", "Big slot number", "Mama off/on for this character",
     "This help"

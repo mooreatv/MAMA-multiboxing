@@ -373,9 +373,11 @@ end
 -- skipped.
 function MF:HistoryCandidates()
   local seen, list = {}, {}
+  local cap = self:TeamCap()
   for s, n in pairs(self.otherTeam or {}) do
     local owner = self.db.slots[s]
-    if s ~= self.db.slot and n ~= owner and n ~= self.myName and not (owner and here(self, owner)) then
+    if s ~= self.db.slot and n ~= owner and n ~= self.myName and not (owner and here(self, owner)) and
+      not (cap and s > cap) then
       seen[n] = true
       list[#list + 1] = {n, ("slot %d in this account's last team"):format(s)}
     end
@@ -564,7 +566,21 @@ local function relay(self, name, slot, recorded)
   self:SendWhisper(name, "X;" .. table.concat(self:AwayNames(), ","), "relaying away members", true)
 end
 
+local capNoted = {} -- name -> printed once this session that its slot is above the team size
 function MF:HandleInfo(sender, slot, name, flag)
+  local cap = self:TeamCap()
+  if cap and slot > cap and name ~= self.myName then
+    -- not recorded nor answered: it may hold the token of an older or bigger team (see MF:TeamCap)
+    if capNoted[name] then
+      self:Debug("%s (slot %d, from %s) ignored: team complete with %d", name, slot, sender, cap)
+    else
+      capNoted[name] = true
+      self:Print(
+        "%s (slot %d) ignored: the team is complete with %d (/mama complete %d or /mama complete off to add it)", name,
+        slot, cap, slot)
+    end
+    return
+  end
   local direct = sender == name -- otherwise it's relayed by the master
   local recorded = self:RecordMember(slot, name, sender)
   if not direct then return end
@@ -711,6 +727,7 @@ function MF:AcceptToken(text)
   -- Forget the slots we knew: they may be from an older team, whose slot 1 would be taken as master over the token's.
   -- The master sends the current team back when it answers our announce.
   wipe(self.db.slots)
+  self:SetTeamCap(nil)
   self:SetOwnSlot()
   self:Fire("TEAM_CHANGED")
   self:Print("token accepted, team master is %s", tok.master)
@@ -736,6 +753,8 @@ function MF:SetSlot(n, fromPrompt)
   self.db.slot = n
   self:RememberTeam()
   self.db.chars[self.myName].slotOff = n == 0 or nil -- an explicit /mama s 0: don't ask for a slot at login
+  local cap = self:TeamCap()
+  if cap and n > cap then self:SetTeamCap(nil) end -- joining a bigger team
   self.slotPicked = fromPrompt -- a guess: moves when the master says another member holds it (see RecordMember)
   if n == 0 then
     self:SetOwnSlot()
@@ -789,6 +808,7 @@ MF:AddCommand("token", function(self, rest)
     end
     self:SetToken(self:MakeToken(self.myName))
     wipe(self.db.slots)
+    self:SetTeamCap(nil)
     self:SetOwnSlot()
     self:Fire("TEAM_CHANGED")
     self:ShowTokenDialog("copy")
