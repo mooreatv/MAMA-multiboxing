@@ -103,7 +103,7 @@ local function slotItem(slot)
   if not link then return end
   local _, name, quantity, _, quality, _, isQuestItem = GetLootSlotInfo(slot)
   local id, _, _, equipLoc, _, class, sub = C_Item.GetItemInfoInstant(link)
-  local _, _, _, _, minLevel, _, _, maxStack, _, _, _, _, _, bindType = C_Item.GetItemInfo(link)
+  local _, _, _, _, minLevel, _, _, maxStack, _, _, price, _, _, bindType = C_Item.GetItemInfo(link)
   if not bindType then C_Item.RequestLoadItemDataByID(id) end
   return {
     slot = slot,
@@ -119,6 +119,7 @@ local function slotItem(slot)
     minLevel = minLevel,
     maxStack = maxStack,
     bindType = bindType,
+    price = price,
     quest = isQuestItem or bindType == QUEST or class == QUEST_CLASS
   }
 end
@@ -615,6 +616,13 @@ local picker -- the picker window, built on first use
 -- can't be given away: GiveMasterLoot to someone else puts it in our bags anyway.
 local function perPlayer(it) return it.quest and it.maxStack == 1 end
 
+-- Quest items that are also normal ones: not bound, and not of the quest class unless a vendor buys them (Okra: quest
+-- class, sells for 6 copper). Still worth looting once everybody has enough for the quest.
+local function alsoNormal(it)
+  return it.bindType and it.bindType ~= BOP and it.bindType ~= QUEST and not perPlayer(it) and
+           (it.class ~= QUEST_CLASS or (it.price or 0) > 0)
+end
+
 -- Gives the item in slot to candidate m. Our own copy of a per player quest item is looted first: GiveMasterLoot to
 -- ourselves left it in the slot without a game error (Geomancy for Curious Young Wizards, 2026-12-01), a click looted it.
 -- But a master looted one (Whitestone Oak Lumber, paladin quest, paladin looter, 2026-12-10) stays in the slot on
@@ -722,7 +730,7 @@ local function checkGiven(self, it, m, tries)
              err or "no game error: bags full?")
   local left, nextM, why = {}, nil, nil
   for _, x in ipairs(withoutFailed(it, cands)) do if not it.tried[x.name] then left[#left + 1] = x end end
-  if #left > 0 and not it.quest then nextM, why = self:LootRecipient(it, left) end
+  if #left > 0 and (not it.quest or it.noQuest) then nextM, why = self:LootRecipient(it, left) end
   if nextM then
     give(self, it, nextM, why)
     return
@@ -839,17 +847,23 @@ function MF:DistributeLoot(tries)
         elseif not known and perPlayer(it) then -- our copy only: a give lands in our bags anyway, ask
           self:Debug("quest item %s: no quest in our log asks for it, one per player: picker", it.name)
           picks[#picks + 1] = it
-        elseif not known then -- turned in elsewhere (Gnomeregan's Grime-Encrusted Object...): the usual rules
+        elseif not known or alsoNormal(it) then
+          -- turned in elsewhere (Gnomeregan's Grime-Encrusted Object...), or more than the quest needs of a normal
+          -- item (Okra...): the usual rules
+          local reason = known and "nobody needs it for a quest" or "no quest asks for it"
+          it.noQuest = true -- stacks on the same member as any other item
           m, why = self:LootRecipient(it, cands)
-          self:Debug("quest item %s: no quest in our log asks for it, usual rules: %s", it.name,
+          self:Debug("quest item %s: %s (bind %s, class %s, price %s), usual rules: %s", it.name, reason,
+                     tostring(it.bindType), tostring(it.class), tostring(it.price),
                      m and (m.name .. ", " .. why) or "nobody")
           if m then
-            it.noQuest = true -- stacks on the same member as any other item
-            enqueue({it = it, m = m, why = "no quest asks for it, " .. why}, why:find("stacks") ~= nil)
+            enqueue({it = it, m = m, why = reason .. ", " .. why}, why:find("stacks") ~= nil)
           else
             picks[#picks + 1] = it
           end
         else
+          self:Debug("quest item %s: bind %s, class %s, price %s: only good for the quest", it.name,
+                     tostring(it.bindType), tostring(it.class), tostring(it.price))
           self:Print("loot: nobody needs %s for a quest, left in the loot", it.link)
         end
       elseif not it.bindType or it.bindType == BOP then
@@ -1078,9 +1092,8 @@ showPick = function(self)
   if it.quest then
     needs, known = self:QuestNeeds(it.name, it.slot)
     suggested, why = self:QuestItemRecipient(withRoom(self, it, ok, needs), needs)
-  elseif #ok > 0 then
-    suggested, why = self:LootRecipient(it, ok)
   end
+  if #ok > 0 and (not it.quest or it.noQuest) then suggested, why = self:LootRecipient(it, ok) end
   table.sort(cands, function(a, b)
     if (a == suggested) ~= (b == suggested) then return a == suggested end
     if (a.slot ~= nil) ~= (b.slot ~= nil) then return a.slot ~= nil end

@@ -224,7 +224,8 @@ who uses it:
   looter on a tie; quest items that drop once per player (heads...): the looter keeps its copy and the lead's window gets one raid
   warning listing who must loot theirs; with "Quest items to the lead last" (Options, or `/mama loot leadlast`,
   off by default) the lead only gets a quest item once no other member in reach still needs it, so the lead
-  finishes each objective last (the others' progress also shows when hovering the quest in the tracker or quest log),
+  finishes each objective last (the others' progress also shows when hovering the quest in the tracker or quest log);
+  once nobody needs more, the ones that are also normal items (Okra...) are given like any other item,
 - mats and recipes to the best profession holder, Light Feathers and undeciphered scrolls to a
   mage (same kinds as trades),
 - armor to the classes that wear that type (leather to the rogue or druid...), weapons to the classes that can use
