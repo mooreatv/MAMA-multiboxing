@@ -826,7 +826,8 @@ function MF:DistributeLoot(tries)
         for n, w in pairs(needs) do
           list[#list + 1] = ("%s %d/%d (%d%%)"):format(n, w.have, w.need, math.floor(questDone(w) * 100))
         end
-        self:Debug("quest item %s: in our quests %s, needed by %s", it.name, tostring(known), table.concat(list, ", "))
+        self:Debug("quest item %s: in our quests %s, needed by %s", it.name, tostring(known),
+                   #list > 0 and table.concat(list, ", ") or "nobody")
         local roomy = withRoom(self, it, cands, needs)
         local m, why = self:QuestItemRecipient(roomy, needs)
         local ours = perPlayer(it) and needs[self.myName]
