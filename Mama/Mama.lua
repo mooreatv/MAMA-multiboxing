@@ -43,6 +43,7 @@ MF.defaults = {
   masterLoot = true,
   leadLast = false, -- master loot: quest items to the lead only once the others have theirs (Loot.lua)
   autoTrade = true,
+  tradeAll = false, -- trades with the lead: everything tradable, not only mats (Trade.lua); per character, like slot
   autoRepair = false,
   followWarn = true,
   questWarn = false, -- warn the lead when most of the group accepted a quest this window didn't get (Alerts.lua)
@@ -254,12 +255,14 @@ MF:On("PLAYER_LOGIN", function(self)
   local c = s.chars[self.myName]
   if c then
     s.slot, s.token, s.tokenFaction = c.slot, c.token, c.tokenFaction
+    s.tradeAll = c.tradeAll or false
     self.otherTeam = last
   else
     c = {slots = {}}
     for slot, name in pairs(last) do c.slots[slot] = name end
     s.chars[self.myName] = c
     s.slot, s.token, s.tokenFaction = rs.slot or 0, rs.token or false, rs.tokenFaction
+    s.tradeAll = rs.tradeAll or false
     self.otherTeam = {}
   end
   c.ruleset = self.ruleset
@@ -269,12 +272,13 @@ MF:On("PLAYER_LOGIN", function(self)
   self:Fire("LOGIN")
 end)
 
--- Keeps this character's slot and token with its team (see PLAYER_LOGIN), and as its ruleset's last team.
+-- Keeps this character's slot, token and tradeAll option with its team (see PLAYER_LOGIN), and as its ruleset's last team.
 function MF:RememberTeam()
   local c = self.db.chars and self.myName and self.db.chars[self.myName]
   if not c then return end
   c.slot, c.token, c.tokenFaction = self.db.slot, self.db.token, self.db.tokenFaction
   self.rs.slot, self.rs.token, self.rs.tokenFaction = c.slot, c.token, c.tokenFaction
+  c.tradeAll, self.rs.tradeAll = self.db.tradeAll, self.db.tradeAll
 end
 
 -- Names in Forever are "First Last" with a space and no realm part: always treat them as opaque whole strings.
