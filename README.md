@@ -197,8 +197,9 @@ group or heard from).
 
 No different professions, or the lead does the selling? "Give everything tradable to the lead" (same page, or
 `/mama trade all on`; off by default) fills trades with the lead with everything that can be traded: the mats they
-use first, then greys and up. Profession tools and ammo stay with you. Unlike the other options, this
-one is kept per character, so each team has its own ("Send settings to team" sets it on the whole team).
+use first, then greys and up. Profession tools, ammo and items without a sell price (Healthstones, conjured food...)
+stay with you. Unlike the other options, this one is kept per character, so each team has its own ("Send
+settings to team" sets it on the whole team).
 
 ### Selling at vendors
 

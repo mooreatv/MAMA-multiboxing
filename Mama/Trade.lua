@@ -222,7 +222,7 @@ local TOOLS = {
 }
 
 -- Every tradable bag stack, for the lead (tradeAll option): the mats they use, then the rest from greys up, biggest
--- stacks first.
+-- stacks first. The rest is only what sells to a vendor: not Healthstones, conjured food and the like.
 function MF:EverythingFor(lead)
   local list, seen, rest = self:MatsFor(lead, true), {}, {}
   for _, m in ipairs(list) do seen[m.bag * 1000 + m.slot] = true end
@@ -232,7 +232,7 @@ function MF:EverythingFor(lead)
       local id = info and info.itemID
       local class = id and select(6, C_Item.GetItemInfoInstant(id))
       local bind = id and select(14, C_Item.GetItemInfo(id))
-      local keep = TOOLS[id or 0] or class == PROJECTILE or bind == QUEST_BOUND
+      local keep = TOOLS[id or 0] or class == PROJECTILE or bind == QUEST_BOUND or (info and info.hasNoValue)
       if info and not info.isBound and not info.isLocked and not keep and not seen[bag * 1000 + slot] then
         rest[#rest + 1] = {
           bag = bag,
