@@ -150,8 +150,8 @@ local TRADE_SECTION = {
       "tradeAll", "Give everything tradable to the lead",
       "When trading with the lead, put in everything that can be traded, not only the mats they use: mats first, then " ..
         "greys and up, 6 stacks per trade. For teams without different professions, or for the lead to sell it all. " ..
-        "Profession tools and ammo stay. Kept per character (team), unlike the other options. Works with the " ..
-        "auto fill off too. Also |cFF99E5FF/mama trade all|r."
+        "Profession tools, ammo and items without a sell price (Healthstones...) stay. Kept per character (team), " ..
+        "unlike the other options. Works with the auto fill off too. Also |cFF99E5FF/mama trade all|r."
     }
   }
 }
