@@ -143,13 +143,27 @@ local SECTIONS = {
     }
   }
 }
+-- On top of the Trade page.
+local TRADE_SECTION = {
+  "Trading with the lead", {
+    {
+      "tradeAll", "Give everything tradable to the lead",
+      "When trading with the lead, put in everything that can be traded, not only the mats they use: mats first, then " ..
+        "greys and up, 6 stacks per trade. For teams without different professions, or for the lead to sell it all. " ..
+        "Profession tools and ammo stay. Kept per character (team), unlike the other options. Works with the " ..
+        "auto fill off too. Also |cFF99E5FF/mama trade all|r."
+    }
+  }
+}
 local COLUMN = 300 -- x offset of the second checkbox of a row
 
 -- Options sent by "Send settings to team" (all of the above).
 local SYNCED = {}
-for _, section in ipairs(SECTIONS) do
+local function addSynced(section)
   for i = 2, #section do for _, o in ipairs(section[i]) do SYNCED[#SYNCED + 1] = o[1] end end
 end
+for _, section in ipairs(SECTIONS) do addSynced(section) end
+addSynced(TRADE_SECTION)
 
 local checkboxes = {} -- {cb, get} for every checkbox of every panel
 
@@ -260,10 +274,10 @@ local function sendButton(panel, anchor)
   b:SetScript("OnLeave", GameTooltip_Hide)
 end
 
--- Turns SECTIONS' {key, label, tooltip} into checkbox specs on MF.db[key].
-local function optionSections()
+-- Turns the {key, label, tooltip} of from (SECTIONS...) into checkbox specs on MF.db[key].
+local function optionSections(from)
   local sections = {}
-  for _, section in ipairs(SECTIONS) do
+  for _, section in ipairs(from) do
     local s = {section[1]}
     for i = 2, #section do
       local row = {}
@@ -287,7 +301,7 @@ local function optionSections()
   return sections
 end
 
--- One checkbox per trade category (Trade.lua), two per row.
+-- The Trade page: TRADE_SECTION, then one checkbox per trade category (Trade.lua), two per row.
 local function tradeSections()
   local s = {"Mats given to team members"}
   local row
@@ -309,7 +323,9 @@ local function tradeSections()
       s[#s + 1] = row
     end
   end
-  return {s}
+  local sections = optionSections({TRADE_SECTION})
+  sections[#sections + 1] = s
+  return sections
 end
 
 MF:Listen("LOGIN", function(self)
@@ -321,7 +337,7 @@ MF:Listen("LOGIN", function(self)
   help:SetPoint("TOPRIGHT", -16, -16)
   help:SetText("Help")
   help:SetScript("OnClick", function() self:ShowHelp() end)
-  sendButton(panel, layout(panel, sub, optionSections()))
+  sendButton(panel, layout(panel, sub, optionSections(SECTIONS)))
   groupSizeSlider(panel, checkboxes.autoRaid)
   self.category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
   Settings.RegisterAddOnCategory(self.category)
@@ -396,7 +412,9 @@ end
 
 MF:Listen("OPTION_CHANGED", function(self, key)
   Refresh() -- also when changed by a command while the page is open
-  if key == "macro" or key == "showStatus" then
+  if key == "tradeAll" then
+    self:RememberTeam() -- per character
+  elseif key == "macro" or key == "showStatus" then
     self:RefreshActions()
     self:RefreshStatus()
   elseif key == "compact" or key == "groupSize" or key == "autoRaid" then

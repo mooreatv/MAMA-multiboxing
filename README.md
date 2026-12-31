@@ -195,6 +195,11 @@ Pick the kinds in Options > AddOns > Mama-forever > Trade (or `/mama trade list`
 copies this window's options, trade kinds and status window position and size to the other windows (those in the
 group or heard from).
 
+No different professions, or the lead does the selling? "Give everything tradable to the lead" (same page, or
+`/mama trade all on`; off by default) fills trades with the lead with everything that can be traded: the mats they
+use first, then greys and up. Profession tools and ammo stay with you. Unlike the other options, this
+one is kept per character, so each team has its own ("Send settings to team" sets it on the whole team).
+
 ### Selling at vendors
 
 Opening a merchant sells the items on your **sell list**, and every grey item if you tick that box (hold Shift, Ctrl

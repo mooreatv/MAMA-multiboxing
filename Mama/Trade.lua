@@ -12,7 +12,8 @@
    ]] --
 -- Trade: opening a trade with a team member puts the mats their professions use in the trade window (cloth to the
 -- tailor, ore to the miner, dusts to the enchanter...), unless we use them too (see GivesTo; the "Mama: give mats"
--- button gives those anyway). The trade itself is still accepted by hand.
+-- button gives those anyway). With the tradeAll option, trades with the lead get everything tradable instead. The trade
+-- itself is still accepted by hand.
 local _, MF = ...
 
 local P = MF.PROF
@@ -204,6 +205,53 @@ function MF:MatsFor(partner, manual)
   return list
 end
 
+-- Never part of "everything": what this character needs to keep gathering, crafting or shooting.
+local PROJECTILE, QUEST_BOUND = 6, 4 -- item class, bind type
+local TOOLS = {
+  [2901] = true, -- Mining Pick
+  [7005] = true, -- Skinning Knife
+  [5956] = true, -- Blacksmith Hammer
+  [6219] = true, -- Arclight Spanner
+  [6256] = true, -- Fishing Pole
+  [4471] = true, -- Flint and Tinder
+  [6218] = true, -- Runed Copper Rod
+  [6339] = true, -- Runed Silver Rod
+  [11130] = true, -- Runed Golden Rod
+  [11145] = true, -- Runed Truesilver Rod
+  [16207] = true -- Runed Arcanite Rod
+}
+
+-- Every tradable bag stack, for the lead (tradeAll option): the mats they use, then the rest from greys up, biggest
+-- stacks first.
+function MF:EverythingFor(lead)
+  local list, seen, rest = self:MatsFor(lead, true), {}, {}
+  for _, m in ipairs(list) do seen[m.bag * 1000 + m.slot] = true end
+  for bag = 0, self.LAST_BAG do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      local id = info and info.itemID
+      local class = id and select(6, C_Item.GetItemInfoInstant(id))
+      local bind = id and select(14, C_Item.GetItemInfo(id))
+      local keep = TOOLS[id or 0] or class == PROJECTILE or bind == QUEST_BOUND
+      if info and not info.isBound and not info.isLocked and not keep and not seen[bag * 1000 + slot] then
+        rest[#rest + 1] = {
+          bag = bag,
+          slot = slot,
+          count = info.stackCount,
+          quality = info.quality or 0,
+          label = "everything else"
+        }
+      end
+    end
+  end
+  table.sort(rest, function(a, b)
+    if a.quality ~= b.quality then return a.quality < b.quality end
+    return a.count > b.count
+  end)
+  for _, m in ipairs(rest) do list[#list + 1] = m end
+  return list
+end
+
 local partner -- full name of the current trade partner, nil when no trade is open
 local waitingFor -- partner whose professions we asked for, to fill once they answer
 local waitingManual -- whether that fill was asked with the button (gives the mats we could use too)
@@ -233,14 +281,17 @@ function MF:FillTrade(manual)
     if manual then self:Error("%s isn't on the team", tostring(partner)) end
     return
   end
-  if not self:ProfessionsOf(partner) then
+  local everything = not manual and self.db.tradeAll and partner == self:GetLead()
+  if not (manual or everything or self.db.autoTrade) then return end
+  if not everything and not self:ProfessionsOf(partner) then
     self:Print("asking %s for their professions", partner)
     waitingFor, waitingManual = partner, manual
     self:AskProfessions(partner)
     return
   end
-  local mats = self:MatsFor(partner, manual)
-  local kept = manual and 0 or #self:MatsFor(partner, true) - #mats -- mats we could use too: only the button gives them
+  local mats = everything and self:EverythingFor(partner) or self:MatsFor(partner, manual)
+  -- mats we could use too: only the button (or everything) gives them
+  local kept = (manual or everything) and 0 or #self:MatsFor(partner, true) - #mats
   if kept > 0 then
     self:Print("keeping %d stacks %s could use as you can too: |cFF99E5FFMama: give mats|r gives them anyway", kept,
                partner)
@@ -281,7 +332,9 @@ MF:On("TRADE_SHOW", function(self)
   waitingFor = nil
   self:Debug("trade with %s", tostring(partner))
   -- let the trade window settle before putting items in
-  if self.db.autoTrade and not self:Disabled() then C_Timer.After(0.3, function() self:FillTrade(false) end) end
+  if (self.db.autoTrade or self.db.tradeAll) and not self:Disabled() then
+    self:After(0.3, function() self:FillTrade(false) end)
+  end
 end)
 
 MF:On("TRADE_CLOSED", function()
@@ -334,6 +387,11 @@ MF:AddCommand("trade", function(self, rest)
     self:Print("auto fill trades with mats for team members is %s", tostring(self.db.autoTrade))
     return
   end
+  if key == "all" then
+    self:SetOption("tradeAll", self:ParseOnOff(setting, self.db.tradeAll))
+    self:Print("giving everything tradable to the lead is now %s", self.db.tradeAll and "on" or "off")
+    return
+  end
   if key ~= "list" then
     for _, c in ipairs(self.tradeCategories) do
       if c[1] == key then
@@ -349,4 +407,7 @@ MF:AddCommand("trade", function(self, rest)
   for _, c in ipairs(self.tradeCategories) do
     self:Print("  %s (%s): %s", c[1], c[2], self:TradeCategoryOn(c[1], c[3]) and "on" or "off")
   end
-end, "trade [on|off|list|<category> [on|off]] - auto fill trades with mats for the team member who uses them")
+  self:Print("  all (everything tradable, to the lead): %s", self.db.tradeAll and "on" or "off")
+end,
+              "trade [on|off|list|all [on|off]|<category> [on|off]] - auto fill trades with mats for the team member who uses " ..
+                "them (all: everything tradable, when trading with the lead)")
