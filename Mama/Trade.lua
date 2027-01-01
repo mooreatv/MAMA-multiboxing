@@ -221,10 +221,14 @@ local TOOLS = {
   [16207] = true -- Runed Arcanite Rod
 }
 
+-- Classes that can use bows, crossbows or guns: they keep their ammo.
+local AMMO_CLASSES = {HUNTER = true, WARRIOR = true, ROGUE = true}
+
 -- Every tradable bag stack, for the lead (tradeAll option): the mats they use, then the rest from greys up, biggest
 -- stacks first. The rest is only what sells to a vendor: not Healthstones, conjured food and the like.
 function MF:EverythingFor(lead)
   local list, seen, rest = self:MatsFor(lead, true), {}, {}
+  local keepAmmo = AMMO_CLASSES[select(2, UnitClass("player"))]
   for _, m in ipairs(list) do seen[m.bag * 1000 + m.slot] = true end
   for bag = 0, self.LAST_BAG do
     for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -232,7 +236,8 @@ function MF:EverythingFor(lead)
       local id = info and info.itemID
       local class = id and select(6, C_Item.GetItemInfoInstant(id))
       local bind = id and select(14, C_Item.GetItemInfo(id))
-      local keep = TOOLS[id or 0] or class == PROJECTILE or bind == QUEST_BOUND or (info and info.hasNoValue)
+      local keep = TOOLS[id or 0] or (class == PROJECTILE and keepAmmo) or bind == QUEST_BOUND or
+                     (info and info.hasNoValue)
       if info and not info.isBound and not info.isLocked and not keep and not seen[bag * 1000 + slot] then
         rest[#rest + 1] = {
           bag = bag,
